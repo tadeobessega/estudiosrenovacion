@@ -5,6 +5,8 @@ import warnings
 import os
 import glob
 
+import bonos
+
 warnings.filterwarnings('ignore')
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -339,6 +341,7 @@ print("=== INICIANDO ROBOT BCRA ===")
 json_path = os.path.join(BASE_DIR, 'datos_historicos.json')
 df_mensual_old = pd.DataFrame()
 df_diario_old = pd.DataFrame()
+bonos_old = {}
 
 if os.path.exists(json_path):
     print("-> Cargando datos históricos anteriores para prevenir blancos...")
@@ -357,6 +360,7 @@ if os.path.exists(json_path):
                 df_diario_old = df_diario_old.dropna(subset=['fecha'])
                 df_diario_old['fecha'] = df_diario_old['fecha'].dt.strftime('%Y-%m-%d')
                 df_diario_old = df_diario_old.set_index('fecha')
+            bonos_old = data_old.get('bonos') or {}
     except Exception as e: pass
 
 print("=== CONSTRUYENDO BASE DE DATOS ===")
@@ -366,6 +370,22 @@ df_us_cpi = fetch_us_cpi(df_mensual_old)
 df_fed = fetch_tasa_fed()
 df_bandas = fetch_bandas_cambiarias()
 df_rp = fetch_riesgo_pais()
+
+# TIR de bonos en dólares: BYMA (días que faltan del archivo de 30 días) + historia de la Nación calculada.
+ruedas_byma = set(bonos_old.get('ruedas_byma') or [])
+df_tir_byma, curva = bonos.fetch_byma(ruedas_byma)
+df_tir_hist = bonos.fetch_historia_nacion()
+if not df_tir_byma.empty:
+    ruedas_byma |= set(df_tir_byma['fecha'].dt.strftime('%Y-%m-%d'))
+df_tir = pd.DataFrame(columns=['fecha'])
+for df_t in [df_tir_byma, df_tir_hist]:  # BYMA primero: tiene prioridad sobre el cálculo propio
+    if df_t.empty: continue
+    df_t = df_t.copy()
+    df_t['fecha'] = pd.to_datetime(df_t['fecha']).dt.strftime('%Y-%m-%d')
+    df_t = df_t.groupby('fecha').last()
+    df_tir = df_t if df_tir.empty or 'fecha' in df_tir.columns else df_tir.combine_first(df_t)
+if not df_tir.empty and 'fecha' not in df_tir.columns:
+    df_tir = df_tir.reset_index()
 
 df_mensual = pd.DataFrame(columns=['fecha'])
 
@@ -413,6 +433,8 @@ if not df_mensual.empty:
     if df_mensual.index.name == 'fecha':
         df_mensual = df_mensual.reset_index()
     df_mensual = df_mensual.dropna(subset=['fecha'])
+    # Sin meses futuros: el Excel de bandas del BCRA trae fechas por delante y el ffill las llenaría.
+    df_mensual = df_mensual[df_mensual['fecha'] <= pd.Timestamp.now().strftime('%Y-%m')]
     df_mensual = df_mensual.sort_values('fecha').ffill()
 
 if len(df_mensual.columns) > 1:
@@ -477,6 +499,9 @@ if not df_rp.empty:
     df_rp_d['fecha'] = df_rp_d['fecha'].dt.strftime('%Y-%m-%d')
     df_diario = pd.merge(df_diario, df_rp_d, on='fecha', how='outer')
 
+if not df_tir.empty:
+    df_diario = pd.merge(df_diario, df_tir, on='fecha', how='outer')
+
 if not df_diario.empty:
     df_diario = df_diario.dropna(subset=['fecha'])
     df_diario = df_diario.set_index('fecha')
@@ -492,8 +517,26 @@ if not df_diario.empty:
         df_diario = df_diario.reset_index()
     
     df_diario = df_diario.dropna(subset=['fecha'])
-    df_diario = df_diario.sort_values('fecha').ffill().where(pd.notnull(df_diario), None).tail(1000)
+    df_diario = df_diario[df_diario['fecha'] <= pd.Timestamp.now().strftime('%Y-%m-%d')]
+    df_diario = df_diario.sort_values('fecha')
+
+    # TIR mensual: último dato de cada mes, con toda la historia diaria (antes del recorte a 1000 días).
+    tir_cols = [c for c in df_diario.columns if c.startswith('tir_')]
+    if tir_cols and len(df_mensual.columns) > 1:
+        t = df_diario[['fecha'] + tir_cols].copy()
+        t['mes'] = t['fecha'].str[:7]
+        tir_m = t.groupby('mes')[tir_cols].last()
+        df_mensual = df_mensual.set_index('fecha')
+        for c in tir_cols:
+            nuevo = tir_m[c].reindex(df_mensual.index)
+            df_mensual[c] = nuevo.combine_first(df_mensual[c]) if c in df_mensual.columns else nuevo
+        df_mensual = df_mensual.reset_index()
+        df_mensual = df_mensual.where(pd.notnull(df_mensual), None)
+
+    df_diario = df_diario.ffill().where(pd.notnull(df_diario), None).tail(1000)
 
 with open(json_path, 'w', encoding='utf-8') as f: 
-    json.dump({'mensual': df_mensual.to_dict(orient='list') if len(df_mensual.columns) > 1 else {}, 'diario': df_diario.to_dict(orient='list') if len(df_diario.columns) > 1 else {}}, f)
+    json.dump({'mensual': df_mensual.to_dict(orient='list') if len(df_mensual.columns) > 1 else {},
+               'diario': df_diario.to_dict(orient='list') if len(df_diario.columns) > 1 else {},
+               'bonos': {'curva': curva or bonos_old.get('curva'), 'ruedas_byma': sorted(ruedas_byma)[-90:]}}, f)
 print(f"\n¡ÉXITO ABSOLUTO! Datos guardados en {json_path}")

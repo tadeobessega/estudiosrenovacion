@@ -11,3 +11,4 @@ desktop.ini
 # Build
 dist/
 .wrangler/
+__pycache__/
