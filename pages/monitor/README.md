@@ -21,8 +21,9 @@ El dashboard es estático (no necesita backend). Lo único que "envejece" es
 
 ### Automático — GitHub Action (recomendado)
 
-El workflow `.github/workflows/monitor-datos.yml` corre `bot_monetario.py` cada
-día a las 08:00 UTC y hace `commit` del `datos_historicos.json` nuevo.
+El workflow `.github/workflows/monitor-datos.yml` corre `bot_monetario.py` los
+días hábiles a las 08:17 y a las 19:43 de Argentina (la segunda, después del
+cierre de BYMA) y hace `commit` del `datos_historicos.json` nuevo en `main`.
 No hay que configurar nada; también se puede correr a mano desde la pestaña
 **Actions → Actualizar datos del dashboard → Run workflow**.
 
