@@ -1,6 +1,6 @@
 # Dashboard del CEER (`pages/monitor/`)
 
-Dashboard económico con gráficos históricos (BCRA, FRED, BLS, Ámbito).
+Dashboard económico con gráficos históricos (BCRA, NY Fed, BLS, Ámbito, BYMA, data912).
 Lo desarrolló el equipo del CEER. Se integró al sitio del CER: desde
 `pages/ceer.html` → botón **"Abrir el dashboard"**.
 
@@ -11,6 +11,7 @@ Lo desarrolló el equipo del CEER. Se integró al sitio del CER: desde
 | `index.html` | El dashboard (Chart.js). Carga `datos_historicos.json` (mismo directorio). |
 | `datos_historicos.json` | Series históricas ya procesadas (~540 KB). **Es lo que hay que mantener actualizado.** |
 | `bot_monetario.py` | Script Python que reconstruye el JSON: baja BCRA, ITCRM, bandas, etc. |
+| `bonos.py` | TIR de bonos en dólares de la Nación y las provincias (lo usa el bot). |
 | `ceer_*.png`, `ceer blanco 1.png` | Logos del dashboard. |
 
 El dashboard es estático (no necesita backend). Lo único que "envejece" es
@@ -46,3 +47,19 @@ y commiteás el `datos_historicos.json` actualizado.
   conocido (lee el JSON anterior como "memoria").
 - Genera temporales `*_temp.xlsx` que borra solo (están en `.gitignore`).
 - BCRA / ITCRM / bandas: sin API key.
+
+## TIR de bonos (`bonos.py`)
+
+- **Fuente diaria:** el resumen diario de mercado de BYMA (www.iamc.com.ar), que
+  publica la TIR de cada bono al cierre y guarda solo 30 días en `h/<fecha>/`.
+  Cada corrida baja los días que faltan (la lista queda en `bonos.ruedas_byma`
+  del JSON). **Hay que correr el bot al menos una vez cada 30 días hábiles**:
+  lo que BYMA borra no se puede recuperar.
+- **Historia de la Nación (desde 2021):** TIR calculada con el cierre en dólares
+  MEP de data912.com y el flujo de la reestructuración 2020. Misma convención
+  que BYMA (tasa efectiva anual, act/365, liquidación T+1); con el precio de
+  BYMA reproduce su TIR hasta el cuarto decimal.
+- **Provincias:** solo desde que se guarda BYMA (14/10/2026); no hay precios
+  históricos abiertos en dólares.
+- Claves en el JSON: `tir_<ticker>` en `diario` y `mensual` (último dato del mes),
+  y `bonos.curva` con la curva del último cierre (TIR y duration modificada).

@@ -58,7 +58,7 @@
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
   /* ---------------- Series ---------------- */
-  const S = { m: {}, d: {}, fm: [], fd: [], indec: {}, ind: null };
+  const S = { m: {}, d: {}, fm: [], fd: [], indec: {}, ind: null, bonos: null };
 
   function alinear(serie) {
     // Lleva una serie del INDEC {f, v} a la grilla mensual del JSON.
@@ -283,6 +283,43 @@
     return chart;
   }
 
+  // Curva de rendimientos del último cierre: TIR contra duration modificada, Nación y provincias.
+  function curvaBonos(cont) {
+    const cv = S.bonos && S.bonos.curva;
+    if (!cv || !cv.bonos || !cv.bonos.length) return null;
+    const [y, mm, d] = cv.fecha.split('-');
+    const cfg = { id: 'gCurva', titulo: 'Curva de bonos en dólares', unidad: `TIR (%) según duration modificada (años), cierre del ${d}/${mm}/${y}`, fuente: 'CEER en base a BYMA', ancho: true };
+    cont.appendChild(tarjetaGrafico(cfg));
+    const grupos = [['Nación, ley NY', (b) => b.grupo === 'Nación' && b.ley === 'NY', C.azul], ['Nación, ley local', (b) => b.grupo === 'Nación' && b.ley !== 'NY', C.cian], ['Provincias', (b) => b.grupo === 'Provincias', C.ambar]];
+    const chart = new Chart(document.getElementById(cfg.id), {
+      type: 'scatter',
+      data: { datasets: grupos.map(([l, f, c]) => ({ label: l, data: cv.bonos.filter(f).map((b) => ({ x: b.md, y: b.tir, b })), backgroundColor: c, borderColor: c, pointRadius: 5, pointHoverRadius: 7 })) },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        scales: {
+          x: { min: 0, max: Math.ceil(Math.max(...cv.bonos.map((b) => b.md)) + 0.6), title: { display: true, text: 'Duration modificada (años)', color: C.sec }, grid: { color: C.grilla }, border: { display: false }, ticks: { font: { family: MONO, size: 11 }, color: C.sec } },
+          y: { grid: { color: C.grilla }, border: { display: false }, ticks: { font: { family: MONO, size: 11 }, color: C.sec, callback: (v) => pct(v, 0) } }
+        },
+        plugins: {
+          legend: { display: true, position: 'bottom', align: 'start', labels: { boxWidth: 10, boxHeight: 10, padding: 14, font: { size: 12, weight: '600' }, color: C.tinta } },
+          tooltip: { backgroundColor: C.tooltip, cornerRadius: 0, callbacks: { label: (it) => { const b = it.raw.b; return ` ${b.nombre} (${b.tk}, ${b.emisor}): TIR ${pct(b.tir, 2)}, MD ${num(b.md, 1)}`; } } },
+          etiquetasFinales: { activo: false }
+        }
+      },
+      plugins: [{
+        id: 'rotulos',
+        afterDatasetsDraw(ch) {
+          const { ctx } = ch; ctx.save(); ctx.font = `600 10px ${MONO}`; ctx.fillStyle = C.sec; ctx.textBaseline = 'bottom';
+          ch.data.datasets.forEach((ds, i) => ch.getDatasetMeta(i).data.forEach((pt, j) => ctx.fillText(ds.data[j].b.tk, pt.x + 6, pt.y - 3)));
+          ctx.restore();
+        }
+      }]
+    });
+    chart.$cfg = { ...cfg, serieTiempo: false };
+    graficos.push(chart);
+    return chart;
+  }
+
   // Barras horizontales (un corte: último mes), con una barra destacada en ámbar.
   function barrasH(cfg, cont) {
     const filas = cfg.filas.filter((f) => f.v != null && isFinite(f.v)).sort((a, b) => b.v - a.v);
@@ -416,7 +453,7 @@
     { id: 'actividad', nombre: 'Actividad', desc: 'EMAE, industria, construcción y actividad por sector.' },
     { id: 'trabajo', nombre: 'Trabajo e ingresos', desc: 'Desocupación, empleo, pobreza y salarios reales.' },
     { id: 'externo', nombre: 'Sector externo', desc: 'Exportaciones, importaciones y saldo comercial.' },
-    { id: 'cambio', nombre: 'Tipo de cambio', desc: 'Dólar oficial y paralelos, brecha, bandas, reservas, riesgo país y expectativas.' },
+    { id: 'cambio', nombre: 'Tipo de cambio', desc: 'Dólar oficial y paralelos, brecha, bandas, reservas, riesgo país, TIR de bonos de la Nación y las provincias y expectativas.' },
     { id: 'monetaria', nombre: 'Política monetaria', desc: 'Base monetaria, M2 y tasas de interés.' },
     { id: 'bancos', nombre: 'Bancos', desc: 'Préstamos y depósitos del sector privado.' },
     { id: 'generador', nombre: 'Generador de gráficos', desc: 'Armá tu propio gráfico cruzando series, por sector.', aparte: true }
@@ -600,7 +637,7 @@
   /* ---- Tipo de cambio y riesgo (BCRA y otros) ---- */
   function panelCambio() {
     const P = document.getElementById('cambio');
-    titulo(P, 'Tipo de cambio, reservas y riesgo país');
+    titulo(P, 'Tipo de cambio, reservas, riesgo país y bonos');
     const g = grilla(P);
     serieTiempo({ id: 'gBandas', titulo: 'Tipo de cambio mayorista y bandas cambiarias', unidad: 'Pesos por dólar, promedio mensual', fuente: 'CEER en base a BCRA', desde: '2025-01', formatoY: (v) => num(v, 0), decimales: 0,
       series: [{ label: 'Mayorista', data: nom('tc_mayorista'), ancho: 2.5 }, { label: 'Banda superior', data: nom('banda_superior'), color: C.gris, guiones: true }, { label: 'Banda inferior', data: nom('banda_inferior'), color: C.gris, guiones: true }] }, g);
@@ -610,6 +647,12 @@
       series: [{ label: 'Blue', data: m('brecha_blue') }, { label: 'MEP', data: m('brecha_mep') }, { label: 'CCL', data: m('brecha_ccl') }] }, g);
     serieTiempo({ id: 'gRiesgo', titulo: 'Riesgo país', unidad: 'Puntos básicos', fuente: 'CEER en base a Ámbito y ArgentinaDatos', formatoY: (v) => num(v, 0), decimales: 0,
       series: [{ label: 'Riesgo país', data: m('riesgo_pais') }] }, g);
+    const fdia = { labels: S.fd, formatoX: (l) => { const [y, mm, d] = l.split('-'); return `${d}/${mm}/${y.slice(2)}`; }, formatoTitulo: (l) => { const [y, mm, d] = l.split('-'); return `${d}/${mm}/${y}`; }, formatoY: (v) => pct(v, 0), formatoTooltip: (v) => pct(v, 2) };
+    serieTiempo({ id: 'gTirNacion', titulo: 'TIR de bonos de la Nación en dólares, ley Nueva York', unidad: 'Tasa efectiva anual, %, diaria', fuente: 'CEER en base a BYMA y data912', ancho: true, ...fdia,
+      series: [['GD30', 'GD30'], ['GD35', 'GD35'], ['GD38', 'GD38'], ['GD41', 'GD41'], ['GD46', 'GD46']].map(([k, l]) => ({ label: l, data: S.d['tir_' + k.toLowerCase()] || [] })) }, g);
+    serieTiempo({ id: 'gTirProv', titulo: 'TIR de bonos provinciales en dólares', unidad: 'Tasa efectiva anual, %, diaria. Global 2035 de la Nación como referencia', fuente: 'CEER en base a BYMA', ancho: true, ...fdia,
+      series: [{ label: 'PBA 2037', data: S.d.tir_ba37d || [] }, { label: 'Córdoba 2035', data: S.d.tir_co35 || [] }, { label: 'Santa Fe 2034', data: S.d.tir_sfd34 || [] }, { label: 'Neuquén 2034', data: S.d.tir_ndg34 || [] }, { label: 'CABA 2033', data: S.d.tir_bdc33 || [], color: C.rojo }, { label: 'Nación GD35', data: S.d.tir_gd35 || [], color: C.gris, guiones: true }] }, g);
+    curvaBonos(g);
     serieTiempo({ id: 'gItcrm', titulo: 'Tipo de cambio real multilateral', unidad: 'Índice 17-12-2015 = 100', fuente: 'CEER en base a BCRA', formatoY: (v) => num(v, 0),
       series: [{ label: 'ITCRM', data: m('itcrm') }] }, g);
     serieTiempo({ id: 'gReservas', titulo: 'Reservas brutas y compras de divisas del BCRA', unidad: 'Millones de dólares constantes', fuente: 'CEER en base a BCRA y BLS', eje2: true,
@@ -676,6 +719,11 @@
     const SEC = [['agro', 'Agro'], ['pesca', 'Pesca'], ['mineria', 'Minería'], ['industria', 'Industria'], ['electricidad', 'Electricidad, gas y agua'], ['comercio', 'Comercio'], ['hoteles', 'Hoteles y restaurantes'], ['transporte', 'Transporte y comunicaciones'], ['financiera', 'Intermediación financiera'], ['inmobiliarias', 'Inmobiliarias'], ['admin', 'Administración pública'], ['ensenanza', 'Enseñanza'], ['salud', 'Salud'], ['comunitarios', 'Servicios comunitarios y personales']];
     const TCR = [['usa', 'Estados Unidos'], ['brasil', 'Brasil'], ['zona_euro', 'Zona euro'], ['china', 'China'], ['chile', 'Chile'], ['uruguay', 'Uruguay'], ['mexico', 'México'], ['canada', 'Canadá'], ['japon', 'Japón'], ['reino_unido', 'Reino Unido'], ['suiza', 'Suiza'], ['india', 'India'], ['vietnam', 'Vietnam']];
     const idx = (k) => () => ix(k);
+    const BONOS = [['gd29', 'Global 2029 (GD29)'], ['gd30', 'Global 2030 (GD30)'], ['gd35', 'Global 2035 (GD35)'], ['gd38', 'Global 2038 (GD38)'], ['gd41', 'Global 2041 (GD41)'], ['gd46', 'Global 2046 (GD46)'],
+      ['al29', 'Bonar 2029 (AL29)'], ['al30', 'Bonar 2030 (AL30)'], ['al35', 'Bonar 2035 (AL35)'], ['ae38', 'Bonar 2038 (AE38)'], ['al41', 'Bonar 2041 (AL41)'],
+      ['ao27', 'Bonar 2027 (AO27)'], ['ao28', 'Bonar 2028 (AO28)'], ['ao29', 'Bonar 2029 oct. (AO29)'], ['an29', 'Bonar 2029 nov. (AN29)'],
+      ['ba37d', 'Provincia de Buenos Aires 2037'], ['bdc33', 'CABA 2033'], ['bdc36', 'CABA 2036'], ['co32', 'Córdoba 2032'], ['co35', 'Córdoba 2035'], ['sfd34', 'Santa Fe 2034'],
+      ['ndg34', 'Neuquén 2034'], ['ndt25', 'Neuquén 2030 (TICADE)'], ['pua36', 'Chubut 2036'], ['erm33', 'Entre Ríos 2033'], ['pmm29', 'Mendoza 2029']];
     return [
       { sector: 'Precios', grupos: [
         { grupo: 'Inflación', series: [
@@ -747,7 +795,8 @@
           ...par('reservas', 'Reservas brutas', 'millones de USD', 'BCRA'),
           ...par('compra_divisas', 'Compras de divisas del BCRA', 'millones de USD', 'BCRA', ['acum12']),
           e('riesgo_pais', 'Riesgo país', 'puntos básicos', 'Ámbito', () => m('riesgo_pais'), VAR)
-        ] }
+        ] },
+        { grupo: 'Bonos en dólares (TIR)', series: BONOS.map(([k, l]) => e('tir_' + k, 'TIR ' + l, '%, último dato del mes', 'BYMA y data912', () => m('tir_' + k))) }
       ] },
       { sector: 'Política monetaria', grupos: [
         { grupo: 'Agregados monetarios', series: [
@@ -1019,6 +1068,7 @@
       const num_ = (a) => (a || []).map((v) => (v == null ? null : Number(v)));
       Object.keys(raw.mensual).forEach((k) => { if (k !== 'fecha') S.m[k] = num_(raw.mensual[k]); });
       Object.keys(raw.diario).forEach((k) => { if (k !== 'fecha') S.d[k] = num_(raw.diario[k]); });
+      S.bonos = raw.bonos || null;
       // El bot completa hacia adelante (ffill) las series que no se actualizaron:
       // se quitan esas colas repetidas para no mostrar datos que no existen.
       ['emae', 'desempleo', 'ipc_mensual', 'ipc_interanual', 'ipc_index', 'rem_interanual'].forEach((k) => {
