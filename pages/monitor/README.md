@@ -10,6 +10,7 @@ Lo desarrolló el equipo del CEER. Se integró al sitio del CER: desde
 |---|---|
 | `index.html` | El dashboard (Chart.js). Carga `datos_historicos.json` (mismo directorio). |
 | `datos_historicos.json` | Series históricas ya procesadas (~540 KB). **Es lo que hay que mantener actualizado.** |
+| `indec-ceer.json` | Datos del INDEC que procesa el CEER y no vienen de la API de series: minería (IPI minero y rubros), capacidad instalada (UCI) por bloque, PIB trimestral, turismo internacional y dotación del Estado nacional. Lo escribe solo, una vez por hora si cambió, el panel de miembros del CEER (`panel-miembros-ceer`, `worker/puente-monitor.js`) a partir del bot de publicaciones. No editar a mano. Las series de los índices propios (IPCEER, ISCEER) no van acá. |
 | `bot_monetario.py` | Script Python que reconstruye el JSON: baja BCRA, ITCRM, bandas, etc. |
 | `bonos.py` | TIR de bonos en dólares de la Nación y las provincias (lo usa el bot). |
 | `ceer_*.png`, `ceer blanco 1.png` | Logos del dashboard. |
@@ -64,3 +65,9 @@ y commiteás el `datos_historicos.json` actualizado.
   históricos abiertos en dólares.
 - Claves en el JSON: `tir_<ticker>` en `diario` y `mensual` (último dato del mes),
   y `bonos.curva` con la curva del último cierre (TIR y duration modificada).
+
+## Respaldo
+
+Antes de sumar las secciones con `indec-ceer.json` (minería, capacidad instalada, PIB, dotación del Estado y turismo,
+8 de diciembre de 2026) quedó un respaldo del monitor en la rama `respaldo/monitor-2026-12-08`. Para volver a esa versión:
+`git checkout respaldo/monitor-2026-12-08 -- pages/monitor` y commit.

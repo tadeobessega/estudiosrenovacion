@@ -450,9 +450,9 @@
   const PANELES = [
     { id: 'resumen', nombre: 'Resumen' },
     { id: 'precios', nombre: 'Precios', desc: 'Inflación mensual e interanual, núcleo, regulados y estacionales, divisiones del IPC y canastas básicas.' },
-    { id: 'actividad', nombre: 'Actividad', desc: 'EMAE, industria, construcción y actividad por sector.' },
-    { id: 'trabajo', nombre: 'Trabajo e ingresos', desc: 'Desocupación, empleo, pobreza y salarios reales.' },
-    { id: 'externo', nombre: 'Sector externo', desc: 'Exportaciones, importaciones y saldo comercial.' },
+    { id: 'actividad', nombre: 'Actividad', desc: 'EMAE, industria, construcción, minería, capacidad instalada, PIB y actividad por sector.' },
+    { id: 'trabajo', nombre: 'Trabajo e ingresos', desc: 'Desocupación, empleo, pobreza, salarios reales y dotación del Estado nacional.' },
+    { id: 'externo', nombre: 'Sector externo', desc: 'Exportaciones, importaciones, saldo comercial y turismo internacional.' },
     { id: 'cambio', nombre: 'Tipo de cambio', desc: 'Dólar oficial y paralelos, brecha, bandas, reservas, riesgo país, TIR de bonos de la Nación y las provincias y expectativas.' },
     { id: 'monetaria', nombre: 'Política monetaria', desc: 'Base monetaria, M2 y tasas de interés.' },
     { id: 'bancos', nombre: 'Bancos', desc: 'Préstamos y depósitos del sector privado.' },
@@ -567,6 +567,80 @@
     }
     serieTiempo({ id: 'gIndCons', titulo: 'Industria y construcción, series desestacionalizadas', unidad: 'Índice, promedio 2017 = 100', fuente: 'CEER en base a INDEC', desde: '2017-01', formatoY: (v) => num(v, 0), alto: true,
       series: [{ label: 'Industria (IPI)', data: rebase(ix('ipi_desest'), '2017-01', '2017-12') }, { label: 'Construcción (ISAC)', data: rebase(ix('isac_desest'), '2017-01', '2017-12') }, { label: 'EMAE', data: rebase(emaeD, '2017-01', '2017-12'), color: C.gris }] }, g);
+    actividadCeer(P);
+  }
+
+  /* ---- Actividad: minería, capacidad instalada y PIB (indec-ceer.json) ---- */
+  function actividadCeer(P) {
+    const X = S.ceer; if (!X || !X.series) return;
+    const min = ix('c_minero_desest'), uci = ix('c_uci'), uMin = ultimo(min, S.fm), uU = ultimo(uci, S.fm);
+    const pib = X.series.pib_desest || { f: [], v: [] }, nP = pib.v.length;
+    const pibTT = nP > 1 ? (pib.v[nP - 1] / pib.v[nP - 2] - 1) * 100 : null, pibIA = nP > 4 ? (pib.v[nP - 1] / pib.v[nP - 5] - 1) * 100 : null;
+    titulo(P, 'Minería, capacidad instalada y PIB', 'Índice de producción industrial minero, utilización de la capacidad instalada en la industria (UCI) y producto interno bruto trimestral.');
+    bloque(P, `<div class="estandar">
+      ${estandar('Minería (IPI minero), interanual', X.minero ? pct(X.minero.interanual, 1, true) : 's/d', X.minero && X.minero.acumulado != null ? `acumulado del año: ${pct(X.minero.acumulado, 1, true)}` : '', `INDEC / ${X.minero ? X.minero.mes : ''}`)}
+      ${estandar('Capacidad instalada utilizada', uU ? pct(uU.v) : 's/d', uU && uci[uU.i - 12] != null ? `${pct(uci[uU.i - 12])} un año antes` : '', `INDEC / ${uU ? mesLargo(uU.f) : ''}`)}
+      ${estandar('PIB, variación trimestral desestacionalizada', pibTT != null ? pct(pibTT, 1, true) : 's/d', pibIA != null ? `${pct(pibIA, 1, true)} contra un año antes` : '', `INDEC / ${nP ? trimestre(pib.f[nP - 1]) : ''}`)}
+      ${estandar('Industria automotriz, capacidad utilizada', ultimo(ix('c_uci_auto'), S.fm) ? pct(ultimo(ix('c_uci_auto'), S.fm).v) : 's/d', '', `INDEC / ${uU ? mesLargo(uU.f) : ''}`)}
+    </div>`);
+    const g = grilla(P);
+    serieTiempo({ id: 'gMinero', titulo: 'Producción minera, serie desestacionalizada', unidad: 'Índice de producción industrial minero (IPI minero)', fuente: 'CEER en base a INDEC', desde: '2017-01', formatoY: (v) => num(v, 0),
+      series: [{ label: 'IPI minero', data: min, ancho: 2.5 }] }, g);
+    if (X.minero && X.minero.rubros && X.minero.rubros.length) {
+      const filas = X.minero.rubros.map((r) => ({ l: r.n, v: r.ia })); filas.push({ l: 'IPI minero', v: X.minero.interanual, destacar: true });
+      barrasH({ id: 'gMineroRubros', titulo: 'Minería por rubro', unidad: `Variación % interanual, ${X.minero.mes}`, fuente: 'CEER en base a INDEC', filas, alto: true }, g);
+    }
+    serieTiempo({ id: 'gUci', titulo: 'Utilización de la capacidad instalada en la industria', unidad: 'Porcentaje de la capacidad instalada', fuente: 'CEER en base a INDEC', desde: '2016-01', formatoY: (v) => pct(v, 0),
+      series: [{ label: 'Nivel general', data: uci, ancho: 2.5 }, { label: 'Automotriz', data: ix('c_uci_auto'), color: C.gris }] }, g);
+    const BLQ = { uci_metbas: 'Metálicas básicas', uci_refi: 'Refinación del petróleo', uci_papel: 'Papel y cartón', uci_quim: 'Químicos', uci_minnm: 'Minerales no metálicos', uci_caucho: 'Caucho y plástico', uci_edic: 'Edición e impresión', uci_tabaco: 'Tabaco', uci_text: 'Textiles', uci_metal: 'Metalmecánica (sin automotriz)', uci_auto: 'Automotriz' };
+    if (uU) {
+      const filas = Object.entries(BLQ).map(([k, l]) => ({ l, v: ix('c_' + k)[uU.i] })); filas.push({ l: 'Nivel general', v: uU.v, destacar: true });
+      barrasH({ id: 'gUciBloques', titulo: 'Capacidad instalada por bloque', unidad: `Porcentaje de la capacidad utilizada, ${mesLargo(uU.f)}`, fuente: 'CEER en base a INDEC', filas, alto: true }, g);
+    }
+    if (nP) {
+      const i0 = Math.max(0, pib.f.indexOf('2016-01'));
+      serieTiempo({ id: 'gPib', titulo: 'PIB trimestral, serie desestacionalizada', unidad: 'Millones de pesos de 2004', fuente: 'CEER en base a INDEC', labels: pib.f.slice(i0), formatoX: trimestre, formatoTitulo: trimestre, formatoY: (v) => compacto(v), ancho: true,
+        series: [{ label: 'PIB', data: pib.v.slice(i0), ancho: 2.5 }] }, g);
+    }
+  }
+
+  /* ---- Trabajo: dotación del Estado nacional (indec-ceer.json) ---- */
+  function trabajoCeer(P) {
+    const X = S.ceer; if (!X || !X.series || !X.dotacion) return;
+    const tot = ix('c_dot_total'), apn = ix('c_dot_apn'), emp = ix('c_dot_emp'), u = ultimo(tot, S.fm), ua = ultimo(apn, S.fm), ue = ultimo(emp, S.fm), D = X.dotacion;
+    titulo(P, 'Dotación del Estado nacional', 'Personal de la administración pública nacional (APN), empresas y sociedades del Estado.');
+    bloque(P, `<div class="estandar">
+      ${estandar('Dotación total', u ? num(u.v, 0) : 's/d', D.total_ia != null ? `${pct(D.total_ia, 1, true)} interanual` : '', `INDEC / ${u ? mesLargo(u.f) : ''}`)}
+      ${estandar('Administración pública nacional', ua ? num(ua.v, 0) : 's/d', ua && apn[ua.i - 12] != null ? `${num(apn[ua.i - 12], 0)} un año antes` : '', `INDEC / ${ua ? mesLargo(ua.f) : ''}`)}
+      ${estandar('Empresas y sociedades', ue ? num(ue.v, 0) : 's/d', ue && emp[ue.i - 12] != null ? `${num(emp[ue.i - 12], 0)} un año antes` : '', `INDEC / ${ue ? mesLargo(ue.f) : ''}`)}
+      ${estandar('Variación mensual de la dotación', D.total_im != null ? pct(D.total_im, 1, true) : 's/d', '', `INDEC / ${D.mes || ''}`)}
+    </div>`);
+    const g = grilla(P);
+    serieTiempo({ id: 'gDotacion', titulo: 'Dotación del Estado nacional', unidad: 'Cantidad de personas', fuente: 'CEER en base a INDEC', desde: '2022-07', formatoY: (v) => compacto(v), decimales: 0,
+      series: [{ label: 'Total', data: tot, ancho: 2.5 }, { label: 'APN', data: apn }, { label: 'Empresas', data: emp }] }, g);
+    if (D.estructuras && D.estructuras.length)
+      barrasH({ id: 'gDotEstr', titulo: 'Dotación por tipo de organismo', unidad: `Variación % interanual, ${D.mes}`, fuente: 'CEER en base a INDEC', filas: D.estructuras.map((r) => ({ l: r.n, v: r.ia })) }, g);
+  }
+
+  /* ---- Sector externo: turismo internacional (indec-ceer.json) ---- */
+  function externoCeer(P) {
+    const X = S.ceer; if (!X || !X.series || !X.turismo) return;
+    const rec = ix('c_tur_receptivo').map((v) => (v == null ? null : v / 1000)), emi = ix('c_tur_emisivo').map((v) => (v == null ? null : v / 1000));
+    const sal = rec.map((v, i) => (v == null || emi[i] == null ? null : v - emi[i]));
+    const ur = ultimo(rec, S.fm), ue = ultimo(emi, S.fm), T = X.turismo;
+    const s12 = suma12(sal), u12 = ultimo(s12, S.fm);
+    titulo(P, 'Turismo internacional', 'Llegadas de turistas no residentes (receptivo) y salidas de residentes (emisivo), en miles de personas.');
+    bloque(P, `<div class="estandar">
+      ${estandar('Turistas extranjeros que llegaron', ur ? num(ur.v, 1) + ' mil' : 's/d', T.receptivo_ia != null ? varSpan(T.receptivo_ia, 'interanual') : '', `INDEC / ${ur ? mesLargo(ur.f) : ''}`)}
+      ${estandar('Residentes que viajaron al exterior', ue ? num(ue.v, 1) + ' mil' : 's/d', T.emisivo_ia != null ? varSpan(T.emisivo_ia, 'interanual', true) : '', `INDEC / ${ue ? mesLargo(ue.f) : ''}`)}
+      ${estandar('Saldo de turistas del mes', ur && ue ? num(ur.v - ue.v, 1) + ' mil' : 's/d', '', `INDEC / ${ur ? mesLargo(ur.f) : ''}`)}
+      ${estandar('Saldo, últimos 12 meses', u12 ? num(u12.v, 0) + ' mil' : 's/d', '', `INDEC / hasta ${u12 ? mesLargo(u12.f) : ''}`)}
+    </div>`);
+    const g = grilla(P);
+    serieTiempo({ id: 'gTurismo', titulo: 'Turismo receptivo y emisivo', unidad: 'Miles de turistas por mes', fuente: 'CEER en base a INDEC', desde: '2016-01', formatoY: (v) => num(v, 0), decimales: 0,
+      series: [{ label: 'Receptivo', data: rec }, { label: 'Emisivo', data: emi }] }, g);
+    serieTiempo({ id: 'gTurSaldo', titulo: 'Saldo de turistas', unidad: 'Miles de turistas por mes (receptivo menos emisivo)', fuente: 'CEER en base a INDEC', desde: '2021-01', formatoY: (v) => num(v, 0), decimales: 0, etiquetas: false,
+      series: [{ label: 'Saldo', data: sal, tipo: 'bar' }] }, g);
   }
 
   /* ---- Trabajo e ingresos ---- */
@@ -608,6 +682,7 @@
       series: [{ label: 'Actividad', data: alin(act) }, { label: 'Empleo', data: alin(emp) }] }, g);
     serieTiempo({ id: 'gDesoc', titulo: 'Tasa de desocupación', unidad: 'Porcentaje de la población económicamente activa', fuente: 'CEER en base a INDEC, EPH', labels: tLabels, formatoX: trimestre, formatoTitulo: trimestre, formatoY: (v) => pct(v, 0), desdeCero: true,
       series: [{ label: 'Trimestral', data: desA, tipo: 'bar' }, { label: 'Promedio 4 trimestres', data: pm4, color: C.ambar, ancho: 2.5 }] }, g);
+    trabajoCeer(P);
   }
 
   /* ---- Sector externo ---- */
@@ -632,6 +707,7 @@
       series: [{ label: 'Saldo', data: sa, tipo: 'bar' }] }, g);
     serieTiempo({ id: 'gExpoRubros', titulo: 'Exportaciones por gran rubro', unidad: 'Millones de dólares, suma de 12 meses', fuente: 'CEER en base a INDEC', desde: '2017-12', formatoY: (v) => num(v, 0), decimales: 0, ancho: true,
       series: [{ label: 'Productos primarios', data: suma12(ix('expo_pp')) }, { label: 'MOA', data: suma12(ix('expo_moa')) }, { label: 'MOI', data: suma12(ix('expo_moi')) }, { label: 'Combustibles y energía', data: suma12(ix('expo_cye')) }] }, g);
+    externoCeer(P);
   }
 
   /* ---- Tipo de cambio y riesgo (BCRA y otros) ---- */
@@ -750,7 +826,13 @@
           e('isac_desest', 'Construcción (ISAC), desestacionalizado', 'índice', 'INDEC', idx('isac_desest'), VAR),
           e('isac_original', 'Construcción (ISAC), serie original', 'índice', 'INDEC', idx('isac_original'), VAR)
         ] },
-        { grupo: 'EMAE por sector', series: SEC.map(([k, l]) => e('sec_' + k, 'EMAE, ' + l, 'índice 2004 = 100', 'INDEC', idx('sec_' + k), VAR)) }
+        { grupo: 'EMAE por sector', series: SEC.map(([k, l]) => e('sec_' + k, 'EMAE, ' + l, 'índice 2004 = 100', 'INDEC', idx('sec_' + k), VAR)) },
+        { grupo: 'Minería y capacidad instalada', series: [
+          e('c_minero_desest', 'Minería (IPI minero), desestacionalizado', 'índice', 'INDEC', idx('c_minero_desest'), VAR),
+          e('c_uci', 'Capacidad instalada utilizada, nivel general', '%', 'INDEC', idx('c_uci')),
+          ...[['metbas', 'metálicas básicas'], ['refi', 'refinación del petróleo'], ['papel', 'papel y cartón'], ['quim', 'químicos'], ['minnm', 'minerales no metálicos'], ['caucho', 'caucho y plástico'], ['edic', 'edición e impresión'], ['tabaco', 'tabaco'], ['text', 'textiles'], ['metal', 'metalmecánica sin automotriz'], ['auto', 'automotriz']]
+            .map(([k, l]) => e('c_uci_' + k, 'Capacidad instalada utilizada, ' + l, '%', 'INDEC', idx('c_uci_' + k)))
+        ] }
       ] },
       { sector: 'Trabajo e ingresos', grupos: [
         { grupo: 'Salarios', series: [['total', 'Salarios, nivel general', 'sal_total'], ['registrado', 'Salarios registrados', 'sal_registrado'], ['privado', 'Salarios registrados del sector privado', 'sal_privado_reg'], ['publico', 'Salarios del sector público', 'sal_publico'], ['noreg', 'Salarios no registrados', 'sal_no_registrado']]
@@ -761,6 +843,11 @@
           e('eph_desocupacion', 'Tasa de desocupación (trimestral)', '%', 'INDEC, EPH', eph('eph_desocupacion')),
           e('pobreza_personas', 'Pobreza en personas (semestral)', '%', 'INDEC, EPH', eph('pobreza_personas')),
           e('pobreza_hogares', 'Pobreza en hogares (semestral)', '%', 'INDEC, EPH', eph('pobreza_hogares'))
+        ] },
+        { grupo: 'Dotación del Estado nacional', series: [
+          e('c_dot_total', 'Dotación del Estado nacional, total', 'personas', 'INDEC', idx('c_dot_total'), VAR),
+          e('c_dot_apn', 'Dotación de la administración pública nacional', 'personas', 'INDEC', idx('c_dot_apn'), VAR),
+          e('c_dot_emp', 'Dotación de empresas y sociedades del Estado', 'personas', 'INDEC', idx('c_dot_emp'), VAR)
         ] }
       ] },
       { sector: 'Sector externo', grupos: [
@@ -768,6 +855,10 @@
           e('expo', 'Exportaciones', 'millones de USD', 'INDEC', idx('expo'), FLUJO),
           e('impo', 'Importaciones', 'millones de USD', 'INDEC', idx('impo'), FLUJO),
           e('saldo', 'Saldo comercial', 'millones de USD', 'INDEC', idx('saldo'), ['acum12'])
+        ] },
+        { grupo: 'Turismo internacional', series: [
+          e('c_tur_receptivo', 'Turismo receptivo (llegadas de no residentes)', 'personas', 'INDEC', idx('c_tur_receptivo'), FLUJO),
+          e('c_tur_emisivo', 'Turismo emisivo (salidas de residentes)', 'personas', 'INDEC', idx('c_tur_emisivo'), FLUJO)
         ] },
         { grupo: 'Exportaciones por gran rubro', series: [['pp', 'productos primarios'], ['moa', 'manufacturas de origen agropecuario (MOA)'], ['moi', 'manufacturas de origen industrial (MOI)'], ['cye', 'combustibles y energía']]
           .map(([k, l]) => e('expo_' + k, 'Exportaciones, ' + l, 'millones de USD', 'INDEC', idx('expo_' + k), FLUJO)) }
@@ -1058,8 +1149,9 @@
   async function cargar() {
     crearPaneles();
     try {
-      const [rJson, rIndec, rInd] = await Promise.all([
+      const [rJson, rCeer, rIndec, rInd] = await Promise.all([
         fetch('datos_historicos.json?v=' + Date.now()).then((r) => r.text()),
+        fetch('indec-ceer.json?v=' + Date.now()).then((r) => r.json()).catch(() => null),
         fetch('/api?action=getSeriesINDEC').then((r) => r.json()).catch(() => null),
         fetch('/api?action=getIndicadores').then((r) => r.json()).catch(() => null)
       ]);
@@ -1089,6 +1181,10 @@
       Object.keys(series).forEach((k) => { S.indec[k] = alinear(series[k]); });
       S.ind = { ...series, items: rInd && rInd.items };
       S.indecOk = !!(rIndec && rIndec.success);
+      // Datos del INDEC que procesa el CEER (minería, capacidad instalada, PIB, turismo, dotación del Estado):
+      // indec-ceer.json, lo actualiza el panel de miembros del CEER. Quedan en S.indec con el prefijo c_.
+      S.ceer = rCeer || null;
+      if (rCeer && rCeer.series) Object.keys(rCeer.series).forEach((k) => { S.indec['c_' + k] = alinear(rCeer.series[k]); });
       renderizar();
     } catch (e) {
       console.error(e);
