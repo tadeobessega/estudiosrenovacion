@@ -7,7 +7,7 @@
    El resultado se guarda 3 horas en KV para no golpear las fuentes.
    ============================================================ */
 
-const CACHE_KEY = 'cache:indicadores:v4';
+const CACHE_KEY = 'cache:indicadores:v5';
 const CACHE_TTL = 3 * 60 * 60;
 const INDEC = 'https://api.indec.gob.ar/v1';
 const SERIES = 'https://apis.datos.gob.ar/series/api/series/';
@@ -133,6 +133,29 @@ async function respaldoDesocupacion() {
   return { valor: v < 1 ? v * 100 : v, periodo: `${Math.ceil(mes / 3)}° trim. ${anio}` };
 }
 
+/* ---------------- Datos al día del CEER ----------------
+   pages/monitor/indec-ceer.json trae (al_dia) las series del INDEC procesadas el día que se publican; las usa el
+   monitor y acá evitan el atraso de datos.gob.ar. Si el archivo o la serie faltan, se sigue con el respaldo. */
+async function alDiaCEER(env) {
+  try {
+    const r = await env.ASSETS.fetch(new Request('https://assets.local/pages/monitor/indec-ceer.json'));
+    return r.ok ? (await r.json()).al_dia || {} : {};
+  } catch (e) { return {}; }
+}
+const finDe = (s) => { const t = +s.d.slice(0, 4) * 12 + +s.d.slice(5, 7) - 1 + (s.v.length - 1) * s.p; return { anio: Math.floor(t / 12), mes: (t % 12) + 1 }; };
+const variacion = (s, n) => { const u = s.v.length - 1, a = s.v[u], b = s.v[u - n]; if (a == null || !b) throw new Error('serie sin dato previo'); return (a / b - 1) * 100; };
+const pedirSerie = (A, k) => { if (!A[k] || !A[k].v.length) throw new Error(`sin ${k} al día`); return A[k]; };
+const orden = (p) => { const y = +String(p).slice(-4), m = MESES.indexOf(String(p).slice(0, 3)); return y * 12 + (m >= 0 ? m : (parseInt(p, 10) || 0) * 3 - 1); };
+const deMes = (s) => { const { anio, mes } = finDe(s); return mesLabel(anio, mes); };
+const CEER = {
+  ipc: (A) => { const s = pedirSerie(A, 'ipc'), { anio, mes } = finDe(s); return { valor: variacion(s, 1), sub: { label: 'interanual', valor: variacion(s, 12) }, periodo: mesLabel(anio, mes), iso: `${anio}-${String(mes).padStart(2, '0')}` }; },
+  nucleo: (A) => { const s = pedirSerie(A, 'ipc_nucleo'); return { valor: variacion(s, 1), sub: null, periodo: deMes(s) }; },
+  emae: (A) => { const s = pedirSerie(A, 'emae_desest'), o = pedirSerie(A, 'emae_original'); return { valor: variacion(s, 1), sub: deMes(o) === deMes(s) ? { label: 'interanual', valor: variacion(o, 12) } : null, periodo: deMes(s), nota: 'desestacionalizado, var. mensual' }; },
+  ipi: (A) => { const s = pedirSerie(A, 'ipi_original'); return { valor: variacion(s, 12), sub: null, periodo: deMes(s), nota: 'var. interanual' }; },
+  salarios: (A) => { const s = pedirSerie(A, 'sal_registrado'); return { valor: variacion(s, 1), sub: null, periodo: deMes(s), nota: 'var. mensual' }; },
+  desocupacion: (A) => { const s = pedirSerie(A, 'eph_desocupacion'), { anio, mes } = finDe(s); return { valor: s.v[s.v.length - 1], periodo: `${Math.ceil(mes / 3)}° trim. ${anio}` }; }
+};
+
 /* ---------------- Armado ---------------- */
 const DEFS = [
   { id: 'ipc', grupo: 'indec', titulo: 'Inflación mensual (IPC)', fmt: 'pct', color: 'inv',
@@ -156,7 +179,7 @@ const DEFS = [
 ];
 
 async function construir(env) {
-  const q = env.INDEC_TOKEN ? indec(env) : null;
+  const q = env.INDEC_TOKEN ? indec(env) : null, A = await alDiaCEER(env);
   const tareas = DEFS.map(async (d) => {
     const base = { id: d.id, grupo: d.grupo, titulo: d.titulo, fmt: d.fmt, color: d.color || null, signo: !!d.signo, nivel: !!d.nivel, nota: d.nota || null };
     try {
@@ -168,6 +191,14 @@ async function construir(env) {
       if (q) {
         try { return { ...base, ...(await d.indec(q)), fuente: 'INDEC' }; }
         catch (e) { if (!d.respaldo) throw e; }
+      }
+      if (CEER[d.id]) {
+        let x = null; try { x = { ...base, ...CEER[d.id](A), fuente: 'INDEC' }; } catch (e) { /* sigue el respaldo */ }
+        if (x) {
+          // si el archivo del CEER quedara atrasado, gana la fuente que llegue más lejos
+          const r = await d.respaldo().catch(() => null);
+          if (!r || orden(r.periodo) <= orden(x.periodo)) return x;
+        }
       }
       if (!d.respaldo) return null;
       return { ...base, ...(await d.respaldo()), fuente: d.id === 'ipc' ? 'INDEC vía BCRA' : 'INDEC vía datos.gob.ar' };

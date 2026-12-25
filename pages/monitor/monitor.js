@@ -60,6 +60,12 @@
   /* ---------------- Series ---------------- */
   const S = { m: {}, d: {}, fm: [], fd: [], indec: {}, ind: null, bonos: null };
 
+  // { d: primer período, p: meses entre datos, v } a { f, v }
+  function expandir(s) {
+    const t0 = +s.d.slice(0, 4) * 12 + +s.d.slice(5, 7) - 1, f = [], v = [];
+    s.v.forEach((x, i) => { if (x == null) return; const t = t0 + i * s.p; f.push(`${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, '0')}`); v.push(x); });
+    return { f, v };
+  }
   function alinear(serie) {
     // Lleva una serie del INDEC {f, v} a la grilla mensual del JSON.
     const out = new Array(S.fm.length).fill(null);
@@ -1177,10 +1183,20 @@
           for (let i = j + 1; i < S.fm.length; i++) { S.m.ipc_mensual[i] = null; S.m.ipc_interanual[i] = null; }
         }
       }
-      const series = (rIndec && rIndec.series) || {};
+      const series = { ...((rIndec && rIndec.series) || {}) };
+      // datos.gob.ar publica las series del INDEC con uno o dos meses de atraso: si indec-ceer.json (al_dia) llega más lejos,
+      // se usa esa serie entera, así no se mezclan versiones de una serie desestacionalizada.
+      const alDia = (rCeer && rCeer.al_dia) || {};
+      Object.keys(alDia).forEach((k) => {
+        const s = expandir(alDia[k]), a = series[k];
+        if (!s.f.length || (a && a.f.length && s.f[s.f.length - 1] <= a.f[a.f.length - 1])) return;
+        // si la serie del panel arranca más tarde (los grandes rubros de exportación), se conserva la historia de datos.gob.ar
+        const n = a ? a.f.filter((f) => f < s.f[0]).length : 0;
+        series[k] = n ? { f: a.f.slice(0, n).concat(s.f), v: a.v.slice(0, n).concat(s.v) } : s;
+      });
       Object.keys(series).forEach((k) => { S.indec[k] = alinear(series[k]); });
       S.ind = { ...series, items: rInd && rInd.items };
-      S.indecOk = !!(rIndec && rIndec.success);
+      S.indecOk = !!(rIndec && rIndec.success) || Object.keys(alDia).length > 0;
       // Datos del INDEC que procesa el CEER (minería, capacidad instalada, PIB, turismo, dotación del Estado):
       // indec-ceer.json, lo actualiza el panel de miembros del CEER. Quedan en S.indec con el prefijo c_.
       S.ceer = rCeer || null;
