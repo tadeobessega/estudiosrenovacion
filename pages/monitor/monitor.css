@@ -242,7 +242,10 @@ h1.titulo { font-family: var(--mono); font-weight: 700; font-size: 44px; line-he
   .wrap { padding: 0 16px; }
   .grafico { padding: 16px; }
   .grafico .lienzo { min-height: 260px; }
-  .fechas { width: 100%; }
+  .fechas { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px 8px; }
+  .fechas input[type="month"] { min-width: 0; width: 100%; padding: 4px 6px; }
+  .fechas button { grid-column: 1 / -1; justify-self: start; }
+  .pie-sitio .marca { flex-shrink: 1; min-width: 0; }
 }
 
 /* ---------- Animaciones del generador (lógica del tablero de Presupuesto CABA) ---------- */
